@@ -83,7 +83,7 @@ The order-placed exception at `src/contexts/CartContext.tsx:122-135` is a mid-le
 | Contract | Caller | Server action/helper | Spree call | Source |
 |---|---|---|---|---|
 | Product list | Products/category pages | `getProducts`, `getCategoryProducts` | `products.list` | `src/lib/data/products.ts:28-32`, `src/lib/data/categories.ts:61` |
-| Product detail | Product page | `getCachedProduct` wrapper over product action | `products.get` | `src/app/[country]/[locale]/(storefront)/products/[slug]/page.tsx:54-57`, `src/lib/data/products.ts:43-62` |
+| Product detail | Product page | `getCachedProduct` (React `cache()` wrapper, `src/lib/data/cached.ts:38-40`) over `getProduct` → `cachedGetProduct` (`"use cache: remote"`) | `products.get` | `src/app/[country]/[locale]/(storefront)/products/[slug]/page.tsx:54-57`, `src/lib/data/cached.ts:38-40`, `src/lib/data/products.ts:43-62` |
 | Cart read | Cart context/pages | `getCart` | `carts.get` or `carts.list` | `src/lib/data/cart.ts:21-57` |
 | Add item | Product details/cart context | `addToCart` | `carts.items.create` | `src/lib/data/cart.ts:91-105` |
 | Update/remove item | Cart drawer/page | `updateCartItem`, `removeCartItem` | `carts.items.update/delete` | `src/lib/data/cart.ts:108-139` |

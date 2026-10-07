@@ -41,6 +41,11 @@ Finding 2: Header lazy-loads mobile menu and country switcher at `src/components
 
 Finding 3: `InfiniteProductList` prevents duplicate appended products at `src/components/products/InfiniteProductList.tsx:89-94`. This protects UX if backend pagination shifts while a user scrolls.
 
+Finding 4: Product detail has two caching layers, and they key differently. `src/lib/data/cached.ts:38-40` wraps `getProduct` in React `cache()` (per-request memoisation), while `cachedGetProduct` at `src/lib/data/products.ts:43-53` is a persistent `"use cache: remote"` entry keyed by slug, expand list, locale/country and the user's access token. The page calls `getCachedProduct(slug, PRODUCT_PAGE_EXPAND)` (`src/app/[country]/[locale]/(storefront)/products/[slug]/page.tsx:56`), but metadata calls it with `PRODUCT_METADATA_EXPAND` (`src/lib/metadata/product.ts:19`). Different `expand` arrays mean different keys, so React `cache()` does **not** share one fetch between `generateMetadata` and the page. Each render makes two lookups, which the remote cache usually absorbs when it is warm. Also, because `_userToken` is part of the remote key, every signed-in shopper gets their own product entries.
+
+Goal: be able to say which layer dedupes what.
+**Check:** for a cold cache and a signed-in user, you can predict how many `products.get` calls reach Spree for one product page view (two: one per expand shape), and name the cheapest change that would make it one (fetch the page expand once and derive metadata from it, or include `primary_media` in the page expand and reuse it).
+
 ## Security Audit
 
 Finding 1: HTML injection is accepted from Spree admin content. Product description renders trusted HTML at `src/app/[country]/[locale]/(storefront)/products/[slug]/ProductDetails.tsx:214-218`; policy pages render policy HTML at `src/app/[country]/[locale]/(storefront)/policies/[slug]/page.tsx:63`.
@@ -58,6 +63,11 @@ Finding 2: Cookies use `httpOnly`, production `secure`, `sameSite: "lax"`, and r
 Finding 3: Webhook signature verification happens before parsing at `src/lib/spree/webhooks.ts:55-84`. This is good. The improvement is durable idempotency: replace the in-memory `Set` at `src/lib/webhooks/handlers.ts:20-41` with a Spree-side event log, Redis, database table, or durable KV.
 
 Finding 4: `dangerouslyAllowLocalIP` is true at `next.config.ts:32-35`. It supports local Spree images, but production deployments should explicitly review SSRF/internal image fetch risk.
+
+Finding 5: The in-memory guard is also racy *within one instance*. Each handler checks first and marks last, with an `await sendEmail(...)` in between: `handleOrderCompleted` calls `isAlreadyProcessed(event.id)` at `src/lib/webhooks/handlers.ts:47`, awaits the send, and only calls `markProcessed(event.id)` at `src/lib/webhooks/handlers.ts:90`. Two overlapping deliveries of the same event id (Spree retries after a slow response) both pass the check and both send. The comment at `src/lib/webhooks/handlers.ts:20-27` shows the trade-off was deliberate (mark only after success, so failed sends retry); a durable store needs an explicit "in progress" state (claim with a TTL, then mark done) to keep that property without the race.
+
+Goal: explain why "check, do, mark" fails under concurrency even with a perfect store.
+**Check:** you can sketch a test that fires `handleOrderCompleted` twice with the same event id *without awaiting the first*, with `sendEmail` mocked to resolve after a delay, and predict that the current code calls it twice.
 
 ## TypeScript Discipline Review
 
